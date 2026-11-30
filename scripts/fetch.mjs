@@ -11,6 +11,7 @@
 import {mkdir, readFile, writeFile, rename} from 'node:fs/promises';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {fillMissing} from './geocode.mjs';
 
 const API = (process.env.ECZANEAPI_BASE || 'https://eczaneapi.com/api/v1').replace(/\/$/, '');
 const DATA_DIR = process.env.DATA_DIR || 'data';
@@ -164,8 +165,11 @@ async function updateCity(slug, now) {
   const prev = await readJson(file);
   const today = trDay(now);
   const reason = fetchReason(prev, now, FORCE);
+  const geoCache = join(DATA_DIR, `geocache-${slug}.json`);
   if (!reason) {
     console.log(`• ${slug}: liste güncel (son çekim ${prev.fetchedAt}), API çağrılmadı.`);
+    // Still try to place pharmacies that have no point yet (cheap: cached ones need no lookup).
+    if (await fillMissing(prev, geoCache, now)) await writeJsonAtomic(file, prev);
     return {slug, name: prev.name || NAMES[slug] || slug, ok: true, cached: true};
   }
   console.log(`→ ${slug}: ${reason}, API'den isteniyor.`);
@@ -186,6 +190,7 @@ async function updateCity(slug, now) {
     fetchedDay: today,
     days: Object.fromEntries(Object.entries(merged).sort(([a], [b]) => a.localeCompare(b))),
   };
+  await fillMissing(out, geoCache, now);
   await writeJsonAtomic(file, out);
   const counts = Object.entries(out.days).map(([k, v]) => `${k}: ${v.length}`).join(', ');
   console.log(`✓ ${slug}: ${counts}${skipped ? ` · ${skipped} bozuk kayıt atlandı` : ''}${noPoint ? ` · ${noPoint} kaydın konumu yok` : ''}${foreign ? ` · ${foreign} başka ilden kayıt atıldı` : ''}`);

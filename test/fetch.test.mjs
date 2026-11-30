@@ -73,7 +73,7 @@ test('end to end: one request a day, FORCE asks again, failures keep the old fil
     res.writeHead(200, {'content-type': 'application/json'});
     res.end(JSON.stringify(payload(today)));
   });
-  const env = {ECZANEAPI_KEY: 'test-key', ECZANEAPI_BASE: `http://127.0.0.1:${s.address().port}/api/v1`, DATA_DIR: dir};
+  const env = {GEOCODE: '0', ECZANEAPI_KEY: 'test-key', ECZANEAPI_BASE: `http://127.0.0.1:${s.address().port}/api/v1`, DATA_DIR: dir};
 
   let r = await run(env);
   assert.equal(r.code, 0, r.stderr);
@@ -124,7 +124,7 @@ test('old days are pruned, a still-running list survives a partial answer', asyn
   const only = payload(today);
   only.data = only.data.slice(1); // API answers only today and tomorrow
   const s = await server((req, res) => { res.writeHead(200); res.end(JSON.stringify(only)); });
-  const r = await run({ECZANEAPI_KEY: 'k', ECZANEAPI_BASE: `http://127.0.0.1:${s.address().port}/api/v1`, DATA_DIR: dir});
+  const r = await run({GEOCODE: '0', ECZANEAPI_KEY: 'k', ECZANEAPI_BASE: `http://127.0.0.1:${s.address().port}/api/v1`, DATA_DIR: dir});
   s.close();
   assert.equal(r.code, 0, r.stderr);
   const out = JSON.parse(await readFile(join(dir, 'istanbul.json'), 'utf8'));
@@ -148,4 +148,47 @@ test('fetch schedule: new day after midnight, one evening check, otherwise skip'
   assert.equal(fetchReason(p0035, at('2026-11-25T10:00:00+03:00'), true), 'elle istendi');
   // 00:17 run on the 26th, previous evening fetch on the 25th
   assert.equal(fetchReason(prev('2026-11-25T17:17:00+03:00', '2026-11-25'), at('2026-11-26T00:17:00+03:00')), 'yeni gün');
+});
+
+test('geocoding: street first, then neighbourhood, district must match, cache reused', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'nobetci-geo-'));
+  const seen = [];
+  const s = await server((req, res) => {
+    const q = new URL(req.url, 'http://x').searchParams.get('q');
+    seen.push(q);
+    let body = [];
+    if (q.startsWith('Ömerpaşa Sokak, Erenköy')) body = [{lat: '40.9712', lon: '29.0790', display_name: 'Ömerpaşa Sokak, Erenköy, Kadıköy, İstanbul'}];
+    if (q.startsWith('Halk Sokak')) body = [{lat: '41.0', lon: '29.0', display_name: 'Halk Sokak, Üsküdar, İstanbul'}]; // wrong district
+    if (q.startsWith('Sahrayıcedit Mahallesi')) body = [{lat: '40.9800', lon: '29.0880', display_name: 'Sahrayıcedit, Kadıköy, İstanbul'}];
+    res.writeHead(200, {'content-type': 'application/json'}); res.end(JSON.stringify(body));
+  });
+  process.env.NOMINATIM_BASE = `http://127.0.0.1:${s.address().port}`;
+  process.env.GEOCODE_DELAY_MS = '0';
+  const {fillMissing} = await import(`../scripts/geocode.mjs?t=${Date.now()}`);
+  const out = {city: 'istanbul', name: 'İstanbul', days: {
+    '2026-11-29': [
+      {id: '1', n: 'Melis Hanli Eczanesi', a: 'ERENKÖY MAH. ÖMERPAŞA SOK. NO:54/A', d: 'Kadıköy', t: '', y: null, x: null},
+      {id: '2', n: 'Halk Eczanesi', a: 'SAHRAYICEDİT MAHALLESİ HALK SOKAK NO:8A-8B', d: 'Kadıköy', t: '', y: null, x: null},
+      {id: '3', n: 'Hiç Eczanesi', a: 'BİLİNMEZ MAH. YOK SOK. NO:1', d: 'Kadıköy', t: '', y: null, x: null},
+      {id: '4', n: 'Tam Eczanesi', a: 'Bir Sok. No:1', d: 'Fatih', t: '', y: 41.01, x: 28.95},
+    ],
+    '2026-11-30': [{id: '9', n: 'Tam Eczanesi', a: 'Bir Sok. No:1', d: 'Fatih', t: '', y: null, x: null}],
+  }};
+  const cacheFile = join(dir, 'geocache.json');
+  const n = await fillMissing(out, cacheFile, new Date('2026-11-30T00:00:00Z'), () => {});
+  const [melis, halk, hic] = out.days['2026-11-29'];
+  assert.deepEqual([melis.y, melis.x, melis.q], [40.9712, 29.079, 1], 'street hit');
+  assert.deepEqual([halk.y, halk.q], [40.98, 2], 'wrong-district street rejected, neighbourhood centre used');
+  assert.equal(hic.y, null, 'not found stays empty');
+  const tam30 = out.days['2026-11-30'][0];
+  assert.deepEqual([tam30.y, tam30.q], [41.01, undefined], "provider's own point from another day, exact");
+  assert.equal(n, 3);
+  const calls = seen.length;
+  // second run: everything answered from cache, the miss is not retried before 14 days
+  const again = JSON.parse(JSON.stringify(out));
+  for (const r of Object.values(again.days).flat()) if (r.id !== '4') { r.y = r.x = null; delete r.q; }
+  await fillMissing(again, cacheFile, new Date('2026-12-01T00:00:00Z'), () => {});
+  assert.equal(seen.length, calls, 'no new lookups');
+  assert.equal(again.days['2026-11-29'][0].y, 40.9712);
+  s.close();
 });

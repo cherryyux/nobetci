@@ -13,6 +13,7 @@ GitHub Actions (saatte bir bakar)  →  EczaneAPI  →  data/istanbul.json  → 
 - İstanbul'da eczaneler 09:00–19:00 açık; nöbet 19:00'dan ertesi sabah 09:00'a kadar, pazar ve resmî tatillerde bütün gün.
 - API anahtarı GitHub'ın gizli değişkeninde durur, tarayıcıya hiç gitmez.
 - Nöbet günü sabah 09:00'da değişir: 09:00'dan önce dünkü liste, sonra bugünkü liste gösterilir. Gündüz "bu akşam nöbetçi" diye işaretlenir, pazar günü bütün gün nöbet sayılır.
+- Kaynağın konum vermediği eczanelerin yeri adresinden bulunur (OpenStreetMap Nominatim; önce sokak, olmazsa mahalle merkezi, ilçe adıyla doğrulanarak). Uygulamada bunların mesafesi "~" ile ve "konum yaklaşık" notuyla gösterilir, yol tarifi ad + adresle açılır. Bulunanlar `data/geocache-istanbul.json`'da saklanır.
 - Konum telefonda kalır, hiçbir yere gönderilmez.
 
 ## Kurulum (bir kerelik, ~10 dk)
@@ -36,6 +37,7 @@ GitHub Actions (saatte bir bakar)  →  EczaneAPI  →  data/istanbul.json  → 
 | `index.html` | Uygulamanın tamamı (tek sayfa) |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Ana ekrana kurulum ve çevrimdışı açılış |
 | `scripts/fetch.mjs` | Listeyi API'den çekip `data/` altına yazar (bağımlılık yok, Node 20+) |
+| `scripts/geocode.mjs` | Konumu eksik eczanelerin yerini adresten bulur |
 | `.github/workflows/update.yml` | Gece çalışan iş + Pages'e yayın |
 | `test/` | Sahte API'ye karşı testler: `npm test` |
 

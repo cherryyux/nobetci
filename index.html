@@ -194,7 +194,8 @@ const fmtDist = k => k < 1 ? `${Math.max(50, Math.round(k * 20) * 50)} m` : `${k
 const walk = k => { const m = Math.round(k * 1300 / 80); return m <= 40 ? `yürüyerek ~${Math.max(1, m)} dk` : ''; };
 const fmtTel = t => t ? `${t.slice(0,4)} ${t.slice(4,7)} ${t.slice(7,9)} ${t.slice(9)}` : '';
 const telHref = t => t ? `tel:+90${t.slice(1)}` : '';
-const mapsHref = p => p.y != null
+// Approximate points (q: found from the address) are fine for sorting, but directions go by name + address.
+const mapsHref = p => p.y != null && !p.q
   ? `https://www.google.com/maps/dir/?api=1&destination=${p.y},${p.x}&travelmode=walking`
   : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([p.n, p.a, p.d, p.c].filter(Boolean).join(' '))}`;
 const lower = s => String(s || '').toLocaleLowerCase('tr-TR');
@@ -236,7 +237,7 @@ function locate() {
 
 // ---------- rendering ----------
 function rowHtml(p) {
-  const dist = p.k != null ? `<span class="rdist">${fmtDist(p.k)}</span>` : '';
+  const dist = p.k != null ? `<span class="rdist" ${p.q ? 'title="Konum adresten bulundu, yaklaşık"' : ''}>${p.q ? '~' : ''}${fmtDist(p.k)}</span>` : '';
   return `<li class="row"><div class="rmain"><div class="rtop"><span class="rname">${esc(p.n)}</span>${dist}</div>
     <span class="raddr">${esc(addrText(p))}</span></div>
     <div class="ract">
@@ -246,7 +247,7 @@ function rowHtml(p) {
 }
 function heroCard(p) {
   const lead = state.duty.live ? 'En yakın' : 'Bu akşam en yakın';
-  const bits = [lead, p.k != null ? `<b>${fmtDist(p.k)}</b>` : '', p.k != null ? walk(p.k) : ''].filter(Boolean).join(' · ');
+  const bits = [lead, p.k != null ? `<b>${p.q ? '~' : ''}${fmtDist(p.k)}</b>` : '', p.k != null ? walk(p.k) : '', p.q ? 'konum yaklaşık' : ''].filter(Boolean).join(' · ');
   const side = state.files.length > 1 ? esc(p.c || '') : (p.k != null ? 'mesafe kuş uçuşu' : '');
   const rough = state.here?.acc > 1500 ? '<p class="kicker" style="opacity:.85">Konumun yaklaşık, mesafeler kaba.</p>' : '';
   return `<article class="sign-card">

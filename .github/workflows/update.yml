@@ -37,8 +37,8 @@ jobs:
         with:
           node-version: 22
 
+      # Push'ta da çalışır: API'yi yalnızca gerekiyorsa çağırır, eksik konumları tamamlar.
       - name: Nöbet listesini çek
-        if: github.event_name != 'push'
         run: node scripts/fetch.mjs
         env:
           ECZANEAPI_KEY: ${{ secrets.ECZANEAPI_KEY }}
@@ -47,7 +47,6 @@ jobs:
 
       - name: Veriyi repoya kaydet
         id: save
-        if: github.event_name != 'push'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
