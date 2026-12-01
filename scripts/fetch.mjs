@@ -66,10 +66,19 @@ export const EVENING_HOUR = 17;
 export function fetchReason(prev, now = new Date(), force = false) {
   if (force) return 'elle istendi';
   const today = trDay(now);
-  if (prev?.fetchedDay !== today || !prev?.days?.[today]?.length) return 'yeni gün';
+  if (prev?.fetchedDay !== today) return 'yeni gün';
+  if (prev.retry?.length) return now - new Date(prev.fetchedAt) >= 2 * 3600e3 ? 'kopya liste, tekrar' : null;
+  if (!prev.days?.[today]?.length) return 'yeni gün';
   const last = prev.fetchedAt ? new Date(prev.fetchedAt) : null;
   if (trHour(now) >= EVENING_HOUR && (!last || trDay(last) !== today || trHour(last) < EVENING_HOUR)) return 'akşam kontrolü';
   return null;
+}
+
+const trDayOf = (day, n) => new Date(Date.parse(day + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+const rowKey = r => `${r.n}|${r.a}`;
+export function overlap(a, b) {
+  const A = new Set(a.map(rowKey));
+  return b.filter(r => A.has(rowKey(r))).length / Math.max(1, Math.min(a.length, b.length));
 }
 
 function num(v) {
@@ -175,6 +184,15 @@ async function updateCity(slug, now) {
   console.log(`→ ${slug}: ${reason}, API'den isteniyor.`);
   const payload = await request(`${API}/pharmacies/on-duty?city=${encodeURIComponent(slug)}`);
   const {days, skipped, noPoint, foreign} = transform(payload, slug);
+  // The provider sometimes sends the previous night's list again under a new date (seen at 09:54:
+  // the "today" block was a copy of yesterday's). Real lists for consecutive nights share only a
+  // few pharmacies, so a day that mostly repeats the day before is dropped and the older copy kept.
+  const suspect = [];
+  for (const d of Object.keys(days).sort()) {
+    const before = days[trDayOf(d, -1)] || prev?.days?.[trDayOf(d, -1)];
+    if (before && overlap(before, days[d]) > 0.5) { suspect.push(d); delete days[d]; }
+  }
+  if (suspect.length) console.log(`! ${slug}: ${suspect.join(', ')} listesi bir önceki günün kopyası, alınmadı.`);
   const keepFrom = trDay(now, -1);
   // Keep yesterday onward; merge with previous file so a partial answer never drops a still-running list.
   const merged = {};
@@ -190,6 +208,9 @@ async function updateCity(slug, now) {
     fetchedDay: today,
     days: Object.fromEntries(Object.entries(merged).sort(([a], [b]) => a.localeCompare(b))),
   };
+  // A rejected day with no good earlier copy is asked for again (at most every 2 hours).
+  const missing = suspect.filter(d => !out.days[d]);
+  if (missing.length) out.retry = missing;
   await fillMissing(out, geoCache, now);
   await writeJsonAtomic(file, out);
   const counts = Object.entries(out.days).map(([k, v]) => `${k}: ${v.length}`).join(', ');

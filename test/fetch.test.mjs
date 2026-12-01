@@ -7,7 +7,7 @@ import {mkdtemp, readFile, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join, dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {payload, day} from './fixture.mjs';
+import {payload, day, pharmaciesFor} from './fixture.mjs';
 import {transform, phone, trDay} from '../scripts/fetch.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -191,4 +191,31 @@ test('geocoding: street first, then neighbourhood, district must match, cache re
   assert.equal(seen.length, calls, 'no new lookups');
   assert.equal(again.days['2026-11-29'][0].y, 40.9712);
   s.close();
+});
+
+test('a day that repeats the previous night is rejected and the earlier good copy kept', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'nobetci-dup-'));
+  const good = pharmaciesFor(today, 99);                     // an earlier, correct list for "today"
+  const old = {city: 'istanbul', name: 'İstanbul', fetchedDay: day(today, -1), fetchedAt: new Date(Date.now() - 864e5).toISOString(),
+    days: {[today]: transform({success: true, data: [{date: today, pharmacies: good.map(p => ({...p, duty: {date: today}}))}]}, 'istanbul').days[today]}};
+  await writeFile(join(dir, 'istanbul.json'), JSON.stringify(old));
+  const bad = payload(today);
+  bad.data[1].pharmacies = bad.data[0].pharmacies.map(p => ({...p, duty: {date: today}})); // today = copy of yesterday
+  const s = await server((req, res) => { res.writeHead(200); res.end(JSON.stringify(bad)); });
+  const env = {GEOCODE: '0', ECZANEAPI_KEY: 'k', ECZANEAPI_BASE: `http://127.0.0.1:${s.address().port}/api/v1`, DATA_DIR: dir};
+  let r = await run(env);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /kopyası, alınmadı/);
+  let out = JSON.parse(await readFile(join(dir, 'istanbul.json'), 'utf8'));
+  assert.deepEqual(out.days[today].map(x => x.id), old.days[today].map(x => x.id), 'earlier good list kept');
+  assert.ok(!out.retry, 'no retry needed when a good copy exists');
+  // no earlier copy: the day stays empty and is asked for again later
+  const dir2 = await mkdtemp(join(tmpdir(), 'nobetci-dup2-'));
+  r = await run({...env, DATA_DIR: dir2});
+  out = JSON.parse(await readFile(join(dir2, 'istanbul.json'), 'utf8'));
+  assert.ok(!out.days[today], 'copied day not stored');
+  assert.deepEqual(out.retry, [today]);
+  s.close();
+  const {fetchReason} = await import('../scripts/fetch.mjs');
+  assert.equal(fetchReason(out, new Date(Date.parse(out.fetchedAt) + 60e3)), null, 'not again within 2h');
 });
