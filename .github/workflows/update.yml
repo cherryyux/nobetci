@@ -7,6 +7,7 @@ on:
     # ve 17:00'den sonraki ilk çalışmada (nöbet 19:00'da başlamadan son dakika değişiklikleri).
     # Biri atlanırsa bir saat sonraki çalışma telafi eder.
     - cron: '17 * * * *'
+    - cron: '47 * * * *'   # GitHub saatlik işlerin çoğunu atlayabiliyor; ikinci saat dilimi şansı artırır
   workflow_dispatch:
     inputs:
       force:

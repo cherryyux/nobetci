@@ -67,7 +67,7 @@ export function fetchReason(prev, now = new Date(), force = false) {
   if (force) return 'elle istendi';
   const today = trDay(now);
   if (prev?.fetchedDay !== today) return 'yeni gün';
-  if (prev.retry?.length) return now - new Date(prev.fetchedAt) >= 2 * 3600e3 ? 'kopya liste, tekrar' : null;
+  if (prev.retry?.length) return now - new Date(prev.fetchedAt) >= 3600e3 ? 'kopya liste, tekrar' : null;
   if (!prev.days?.[today]?.length) return 'yeni gün';
   const last = prev.fetchedAt ? new Date(prev.fetchedAt) : null;
   if (trHour(now) >= EVENING_HOUR && (!last || trDay(last) !== today || trHour(last) < EVENING_HOUR)) return 'akşam kontrolü';
