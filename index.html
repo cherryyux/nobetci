@@ -194,10 +194,9 @@ const fmtDist = k => k < 1 ? `${Math.max(50, Math.round(k * 20) * 50)} m` : `${k
 const walk = k => { const m = Math.round(k * 1300 / 80); return m <= 40 ? `yürüyerek ~${Math.max(1, m)} dk` : ''; };
 const fmtTel = t => t ? `${t.slice(0,4)} ${t.slice(4,7)} ${t.slice(7,9)} ${t.slice(9)}` : '';
 const telHref = t => t ? `tel:+90${t.slice(1)}` : '';
-// Approximate points (q: found from the address) are fine for sorting, but directions go by name + address.
-const mapsHref = p => p.y != null && !p.q
-  ? `https://www.google.com/maps/dir/?api=1&destination=${p.y},${p.x}&travelmode=walking`
-  : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([p.n, p.a, p.d, p.c].filter(Boolean).join(' '))}`;
+// Directions always go by name + address: given bare coordinates Google shows the nearest street address
+// (e.g. "Tütüncü Mehmetefendi Cd. No:32") instead of the pharmacy; given the name it finds the pharmacy's own listing.
+const mapsHref = p => `https://www.google.com/maps/dir/?api=1&travelmode=walking&destination=${encodeURIComponent([p.n, p.a, p.d, p.c || 'İstanbul'].filter(Boolean).join(', '))}`;
 const lower = s => String(s || '').toLocaleLowerCase('tr-TR');
 const addrText = p => p.a
   ? (p.d && !lower(p.a).includes(lower(p.d)) ? `${p.a} · ${p.d}` : p.a)
