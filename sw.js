@@ -1,6 +1,6 @@
 // Uygulama kabuğu önbellekten anında açılır; nöbet listesi her açılışta ağdan istenir,
 // internet yoksa son indirilen liste gösterilir.
-const V = 'nobetci-v6';
+const V = 'nobetci-v7';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -29,7 +29,21 @@ self.addEventListener('fetch', e => {
     return;
   }
 
-  // Sayfa ve yazı tipleri: önbellekten hemen, arkada güncelle.
+  // Sayfanın kendisi: önce ağ (güncelleme ilk açılışta gelsin), 4 sn'de cevap yoksa ya da internet yoksa önbellek.
+  if (req.mode === 'navigate' && url.origin === location.origin) {
+    e.respondWith(new Promise(resolve => {
+      let done = false;
+      const fallback = () => caches.match(req, {ignoreSearch: true}).then(hit => hit || caches.match('index.html'));
+      const timer = setTimeout(() => { fallback().then(hit => { if (hit && !done) { done = true; resolve(hit); } }); }, 4000);
+      fetch(req).then(res => {
+        if (res.ok) put(req, res.clone());
+        if (!done) { done = true; clearTimeout(timer); resolve(res); }
+      }).catch(() => fallback().then(hit => { if (!done) { done = true; clearTimeout(timer); resolve(hit || Response.error()); } }));
+    }));
+    return;
+  }
+
+  // Simgeler ve yazı tipleri: önbellekten hemen, arkada güncelle.
   if (url.origin === location.origin || /fonts\.(googleapis|gstatic)\.com$/.test(url.hostname)) {
     e.respondWith(caches.match(req).then(hit => {
       const net = fetch(req).then(res => {
